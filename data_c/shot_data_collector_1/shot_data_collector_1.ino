@@ -23,8 +23,7 @@
  * WIRING
  *   Piezo 1 (rim)        signal node -> GPIO 34
  *   Piezo 2 (backboard)  signal node -> GPIO 35
- *   INMP441:  VDD->3V3  GND->GND  L/R->3V3  SCK->GPIO14  WS->GPIO15  SD->GPIO32
- *   Note: L/R is on 3V3 (right channel) — do NOT connect it to GND.
+ *   INMP441:  VDD->3V3  GND->GND  L/R->GND  SCK->GPIO14  WS->GPIO15  SD->GPIO32
  */
 
 #include <driver/i2s.h>
@@ -47,11 +46,12 @@
 #define N_CHUNKS     (N_AUDIO / CHUNK)             // 2000  steps
 
 // ---------------- TRIGGER SETTINGS  ***  TUNE THESE  *** -------------
-// Separate thresholds because piezo2 picks up more I2S electrical noise.
-// Both values were calibrated from piezo_test.ino and mic_test.ino.
-int  PIEZO1_THRESHOLD = 600;    // rim     (GPIO 34)
-int  PIEZO2_THRESHOLD = 2500;   // backboard (GPIO 35) — higher due to I2S crosstalk
-long AUDIO_THRESHOLD  = 1500000; // 24-bit units — catches swishes the piezos miss
+// PIEZO_THRESHOLD: ADC counts, 0..4095. Pick a value clearly above the
+//   resting noise you saw in piezo_test.ino but below a light tap.
+int  PIEZO_THRESHOLD = 400;
+// AUDIO_THRESHOLD: 24-bit counts. Pick a value above room background but
+//   below the swish peak you saw in mic_test.ino.
+long AUDIO_THRESHOLD = 150000;
 // After a capture, ignore new triggers for this long so one shot does not
 // fire several times (rim ringing, the ball bouncing, etc.).
 #define COOLDOWN_MS  1200
@@ -66,7 +66,7 @@ void i2sInit() {
     .mode = (i2s_mode_t)(I2S_MODE_MASTER | I2S_MODE_RX),
     .sample_rate = AUDIO_SR,
     .bits_per_sample = I2S_BITS_PER_SAMPLE_32BIT,
-    .channel_format       = I2S_CHANNEL_FMT_ONLY_RIGHT,  // L/R pin is on 3V3
+    .channel_format = I2S_CHANNEL_FMT_ONLY_LEFT,
     .communication_format = I2S_COMM_FORMAT_STAND_I2S,
     .intr_alloc_flags = 0,
     .dma_buf_count = 8,
@@ -171,7 +171,7 @@ void loop() {
   // (2) PIEZO trigger -- an impact on the rim or the backboard.
   int p1 = analogRead(PIEZO1_PIN);
   int p2 = analogRead(PIEZO2_PIN);
-  if (p1 > PIEZO1_THRESHOLD || p2 > PIEZO2_THRESHOLD) {
+  if (p1 > PIEZO_THRESHOLD || p2 > PIEZO_THRESHOLD) {
     captureAndSend(p1 >= p2 ? "piezo1" : "piezo2");
     delay(COOLDOWN_MS);
     drainI2S();
